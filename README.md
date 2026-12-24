@@ -19,7 +19,7 @@ Raspberry Pi / M5Stack Basic / M5Stack Core2 / M5Dial の4種類に対応し、�
 | --- | --- | --- |
 | `raspberry-pi/` | Raspberry Pi 4 | Web コントローラと接続スクリプト |
 | `m5stack-basic/qx10_m5stack_basic/` | M5Stack Basic | ライブビュー、ズーム、シャッター |
-| `m5stack-core2/qx10_m5stack_core2/` | M5Stack Core2 | タッチ AF、静止画・動画切り替え、画面サイズ切り替え（Core2.1.1） |
+| `m5stack-core2/qx10_m5stack_core2/` | M5Stack Core2 | タッチ AF、静止画・動画切り替え、画面サイズ切り替え（Core2.1.2） |
 | `m5dial/qx10_m5dial/` | M5Dial | 円形 LCD 表示、ダイヤルズーム、焦点距離表示（Dial1.0） |
 
 ## Raspberry Pi
@@ -38,12 +38,13 @@ QX_SSID='DIRECT-XXXX:DSC-QX10' QX_PASS='パスワード' sudo -E sh qx10_pi_run.
 - スケッチ内の `QX_SSID` と `QX_PASSWORD` を自分のカメラの値に書き換えて書き込みます。
 - A: ズームアウト（長押し）／ B: シャッター ／ C: ズームイン（長押し）
 
-## M5Stack Core2（Core2.1.1）
+## M5Stack Core2（Core2.1.2）
 
 - ライブラリ: M5Unified
 - ボード: M5Stack Core2
 - シャッターは画面タッチのみです。静止画はタップでタッチ AF＋撮影、動画はタップで AF＋録画開始、再タップで停止します。
-- 画面下の A（MENU）を押すたびに、B/C の割り当てが「ズームアウト／ズームイン」と「静止画・動画切り替え／画面サイズ切り替え」で切り替わります。
+- 画面下の A（MENU）を押すたびに、B/C の割り当てが「ズームアウト／ズームイン」「静止画・動画切り替え／画面サイズ切り替え」「POWER OFF／Change SSID」で切り替わります。POWER OFF は Core2 の電源 OFF、Change SSID は再起動してスマホ設定モードで立ち上がります。
+- 上部ステータスバー中央に焦点距離（25〜250mm 換算・近似）を表示します。
 - SSID／パスワードは本体に保存されます。起動して接続が始まる間にボタン C を押しているとスマホ設定モード（AP `QX10-Setup`、ブラウザで `http://192.168.4.1`）に入ります。A ボタンで中止・再起動します。
 
 ## M5Dial（Dial1.0）

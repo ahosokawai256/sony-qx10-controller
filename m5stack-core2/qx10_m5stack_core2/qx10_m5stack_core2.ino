@@ -46,15 +46,18 @@ static size_t jpgBufSize = 0;
 static uint32_t frameCount = 0;
 static uint32_t fpsWindowStart = 0;
 static bool zooming = false;
+static int zoomPosition = -1;  // 0-100 from getEvent
+static uint32_t lastZoomPoll = 0;
 static bool movieMode = false;
 static bool recording = false;
 static int displayMode = 0;  // 0 fit, 1 full, 2 wide
 static int afX = -1, afY = -1;
 static uint32_t afUntil = 0;
 static const int BAR_Y = 216;
-static int menuPage = 0;  // 0: zoom, 1: mode/size
+static int menuPage = 0;  // 0: zoom, 1: mode/size, 2: power/SSID
 
-static String cameraCall(const char* method, const char* params = "[]") {
+static String cameraCall(const char* method, const char* params = "[]",
+                         bool quiet = false) {
   HTTPClient http;
   http.setTimeout(5000);
   http.begin(API_URL);
@@ -66,7 +69,7 @@ static String cameraCall(const char* method, const char* params = "[]") {
   int code = http.POST(body);
   String resp = (code > 0) ? http.getString() : String("HTTP error ") + code;
   http.end();
-  Serial.printf("%s -> %s\n", method, resp.c_str());
+  if (!quiet) Serial.printf("%s -> %s\n", method, resp.c_str());
   return resp;
 }
 
@@ -213,6 +216,11 @@ static void drawControlBar() {
   if (menuPage == 0) {
     M5.Display.drawString("ズームアウト", 160, BAR_Y + 12);
     M5.Display.drawString("ズームイン", 267, BAR_Y + 12);
+  } else if (menuPage == 2) {
+    M5.Display.setTextColor(TFT_RED, TFT_DARKGREY);
+    M5.Display.drawString("POWER OFF", 160, BAR_Y + 12);
+    M5.Display.setTextColor(TFT_WHITE, TFT_DARKGREY);
+    M5.Display.drawString("Change SSID", 267, BAR_Y + 12);
   } else {
     M5.Display.setTextColor(movieMode ? TFT_YELLOW : TFT_WHITE, TFT_DARKGREY);
     M5.Display.drawString(movieMode ? "動画" : "静止画", 160, BAR_Y + 12);
@@ -231,7 +239,7 @@ static void drawVersion() {
   M5.Display.setTextSize(1);
   M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
   M5.Display.setTextDatum(bottom_right);
-  M5.Display.drawString("Core2.1.1", 318, BAR_Y - 2);
+  M5.Display.drawString("Core2.1.2", 318, BAR_Y - 2);
   M5.Display.setTextDatum(top_left);
 }
 
@@ -245,6 +253,16 @@ static void drawStatus() {
   const char* sizeLabel = displayMode == 0 ? "標準" :
                           displayMode == 1 ? "全幅" : "ワイド";
   M5.Display.printf("%s / %s", movieMode ? "動画" : "静止画", sizeLabel);
+  // Zoom focal length (25-250mm equivalent), center of status bar.
+  M5.Display.fillRect(170, 0, 90, 20, TFT_BLACK);
+  if (zoomPosition >= 0) {
+    int mm = (int)(25.0f * powf(10.0f, zoomPosition / 100.0f) + 0.5f);
+    M5.Display.setFont(&fonts::Font2);
+    M5.Display.setTextColor(TFT_WHITE, TFT_BLACK);
+    M5.Display.setTextDatum(top_center);
+    M5.Display.drawString(String(mm) + "mm", 215, 2);
+    M5.Display.setTextDatum(top_left);
+  }
 }
 
 static void refreshScreen() {
@@ -473,6 +491,15 @@ void setup() {
     while (true) delay(1000);
   }
   loadCredentials();
+  // Change SSID from MENU: restart straight into phone setup mode.
+  {
+    Preferences prefs;
+    prefs.begin("qx10", false);
+    bool setupOnBoot = prefs.getBool("setup", false);
+    if (setupOnBoot) prefs.putBool("setup", false);
+    prefs.end();
+    if (setupOnBoot) runSetupMode();
+  }
   beginWifiConnect();
   // Hold button C while the boot connection starts -> phone setup.
   {
@@ -494,6 +521,18 @@ void setup() {
     }
   }
   fpsWindowStart = millis();
+}
+
+static void pollZoomPosition() {
+  String resp = cameraCall("getEvent", "[false]", true);
+  int i = resp.indexOf("\"zoomPosition\":");
+  if (i >= 0) {
+    int v = resp.substring(i + 15).toInt();
+    if (v >= 0 && v <= 100 && v != zoomPosition) {
+      zoomPosition = v;
+      drawStatus();
+    }
+  }
 }
 
 void loop() {
@@ -520,9 +559,23 @@ void loop() {
   // Bottom three touch buttons. A=MENU toggles B/C assignments:
   // page 0: B=zoom out (hold), C=zoom in (hold)
   // page 1: B=still/movie switch, C=display size switch
+  // page 2: B=POWER OFF, C=Change SSID (restart into setup mode)
   if (M5.BtnA.wasPressed()) {
-    menuPage = 1 - menuPage;
+    menuPage = (menuPage + 1) % 3;
     drawControlBar();
+  }
+  if (menuPage == 2) {
+    if (M5.BtnB.wasPressed()) {
+      M5.Display.fillScreen(TFT_BLACK);
+      M5.Power.powerOff();
+    }
+    if (M5.BtnC.wasPressed()) {
+      Preferences prefs;
+      prefs.begin("qx10", false);
+      prefs.putBool("setup", true);
+      prefs.end();
+      ESP.restart();
+    }
   }
   if (menuPage == 1) {
     if (M5.BtnB.wasPressed()) switchShootMode();
@@ -538,6 +591,12 @@ void loop() {
   if (zooming && !wantOut && !wantIn) {
     cameraCall("actZoom", "[\"in\",\"stop\"]");
     zooming = false;
+  }
+
+  uint32_t pollInterval = zooming ? 400 : 2000;
+  if (millis() - lastZoomPoll > pollInterval) {
+    lastZoomPoll = millis();
+    pollZoomPosition();
   }
 
   if (!pumpFrame(true)) {
